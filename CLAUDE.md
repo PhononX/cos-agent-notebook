@@ -21,7 +21,8 @@ says what belongs in personal and workspace notebooks.
 
 - `src/format/`: pure format code (no I/O). `src/domain/`: all logic, behind `NotebookService`.
   `src/adapters/local|memory/`: implementations of `src/domain/ports.ts`. `src/adapters/http|mcp/`:
-  thin servers over `NotebookService`. `src/cli/`: the command. `evals/`: agent evaluations.
+  thin servers over `NotebookService`. `src/cli/`: the command. `web/`: the Today page, plain browser JavaScript
+  with no build step, typechecked by `tsc -p web`; notebook text goes on the page only as text. `evals/`: agent evaluations.
 - The domain layer imports no HTTP, MCP or git code; adapters stay thin.
 - Notebooks are named by `NotebookRef` (space, personal or workspace, and id); local mode uses
   `personal:local:default`. Every write names one notebook; reads may cover several and label

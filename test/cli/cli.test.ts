@@ -91,7 +91,7 @@ describe('cos-notebook serve', () => {
     const base = await new Promise<string>((ok, fail) => {
       child.stdout.on('data', (d: Buffer) => {
         out += d.toString()
-        const m = /at (http:\/\/127\.0\.0\.1:\d+) .*\nToken: .*\n/.exec(out)
+        const m = /at (http:\/\/127\.0\.0\.1:\d+) .*\nToken: .*\nToday page: .*\n/.exec(out)
         if (m) ok(m[1]!)
       })
       child.on('exit', () => fail(new Error(`serve exited: ${out}`)))
@@ -100,6 +100,9 @@ describe('cos-notebook serve', () => {
     assert.match(out, new RegExp(`Token: ${tokenFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
     assert.equal(statSync(tokenFile).mode & 0o777, 0o600)
     const token = readFileSync(tokenFile, 'utf8').trim()
+    // Output that isn't a terminal may be kept in a log, so it never holds the token.
+    assert.ok(!out.includes(token))
+    assert.equal((await fetch(`${base}/`)).status, 200)
 
     assert.equal((await fetch(`${base}/v1/notebooks`)).status, 401)
     const listed = await fetch(`${base}/v1/notebooks`, {

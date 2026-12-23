@@ -19,8 +19,7 @@ thinking; the service keeps the structure, the rules and the history.
 
 ## Status
 
-Milestone 1 of 7 is done. Milestone 2 is built and tested; it is done once the agent evaluations
-have been run against a model (`npm run eval`) and their results acted on.
+Milestones 1 and 2 of 7 are done. Milestone 3, the dashboard, has its first page.
 
 **Milestone 1, format and domain core:**
 
@@ -49,11 +48,18 @@ have been run against a model (`npm run eval`) and their results acted on.
 - The HTTP API under `/v1`, with an OpenAPI description at `/v1/openapi.json`.
 - Local auth: one token in a file only you can read, the service bound to `127.0.0.1`, and
   `Host` and `Origin` checked against an allow-list. Body size limits and rate limits per token.
-- The first agent evaluations: six scripted conversations replayed through a real agent over
-  MCP, measuring tool calls, refusals, duplicates, filing mistakes and tokens read.
+- A short guide that every connected assistant gets: when to save something without being asked,
+  and when to bring something up.
+- Agent evaluations: ten scripted conversations replayed through a real agent over MCP, measuring
+  tool calls, refusals, duplicates, filing mistakes, tokens read and what the agent says.
 
-Next is the dashboard (milestone 3); see the milestones in `SPEC.md`. `purge` and `refile` come
-with milestone 5.
+**Milestone 3, dashboard (started):**
+
+- The Today page: what is overdue and due, what you're waiting on, and what your assistants
+  changed, with check-off and undo.
+
+Next is the rest of the dashboard; see the milestones in `SPEC.md`. `purge` and `refile` come with
+milestone 5.
 
 ## Requirements
 
@@ -78,6 +84,15 @@ npm run cli -- adopt path/to/cos
 
 Nothing is rewritten. History starts with the notes as they are, missing starter files and the
 time zone are added as a second change, and lines that don't fit the format are listed.
+
+### See it
+
+```sh
+npm run cli -- serve ~/cos-notebook
+```
+
+This prints a link that opens the Today page signed in. It works while the command runs, and
+refreshes itself as your assistants write.
 
 ### Connect an agent
 

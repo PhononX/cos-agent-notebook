@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Today · Notebook</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <form id="connect" class="connect" hidden>
+      <h1>Open your notebook</h1>
+      <p>
+        Paste the token for this notebook. <code>cos-notebook serve</code> prints the file it is in.
+        This browser remembers it.
+      </p>
+      <label for="token">Token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" required />
+      <button type="submit" class="primary">Open</button>
+      <p id="connect-error" class="error" role="alert"></p>
+    </form>
+
+    <div id="page" class="page" hidden>
+      <header>
+        <h1 id="date"></h1>
+        <p id="summary" class="summary"></p>
+        <nav id="spaces" class="spaces" aria-label="Notebooks" hidden></nav>
+      </header>
+      <main id="main"></main>
+      <aside id="changes" aria-labelledby="changes-title"></aside>
+      <footer>
+        <span id="updated"></span>
+        <button type="button" id="forget" class="link">Forget the token on this browser</button>
+      </footer>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <noscript>This page needs JavaScript to read your notebook.</noscript>
+  </body>
+</html>

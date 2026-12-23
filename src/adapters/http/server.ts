@@ -10,6 +10,7 @@ import type { Logger } from '../../domain/ports.ts'
 import type { NotebookService } from '../../domain/service.ts'
 import type { AuthProvider, Principal } from './auth.ts'
 import { openApiDocument } from './openapi.ts'
+import { PAGE_HEADERS, webFiles } from './web.ts'
 
 export interface HttpOptions {
   service: NotebookService
@@ -142,6 +143,9 @@ function routes(service: NotebookService): Route[] {
         space: n.space.kind,
       })),
     })),
+    route('GET', '/v1/today', (c) =>
+      service.todayView(c.principal.access, defined({ notebooks: list(c.query, 'notebooks') })),
+    ),
     route('GET', '/v1/items', (c) =>
       service.getItems(
         c.principal.access,
@@ -356,6 +360,7 @@ export function createHttpServer(opts: HttpOptions): Server {
   const maxBody = opts.maxBodyBytes ?? 2 * 1024 * 1024
   const limiter = new RateLimiter(opts.rateLimit ?? 20)
   const openapi = openApiDocument()
+  const web = webFiles()
 
   return createServer((req, res) => {
     const started = Date.now()
@@ -386,6 +391,14 @@ export function createHttpServer(opts: HttpOptions): Server {
         if (req.method === 'GET' && url.pathname === '/v1/openapi.json') {
           pattern = '/v1/openapi.json'
           return send(res, 200, openapi)
+        }
+
+        const file = req.method === 'GET' ? web.get(url.pathname) : undefined
+        if (file) {
+          pattern = url.pathname
+          res.writeHead(200, { 'Content-Type': file.type, ...SECURITY_HEADERS, ...PAGE_HEADERS })
+          res.end(file.body)
+          return
         }
 
         const principal = await opts.auth.authenticate(req.headers.authorization)

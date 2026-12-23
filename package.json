@@ -11,14 +11,17 @@
   "types": "dist/index.d.ts",
   "files": [
     "dist",
-    "docs"
+    "docs",
+    "web/*.html",
+    "web/*.css",
+    "web/*.js"
   ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p web",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "node --test \"test/**/*.test.ts\"",

@@ -1,0 +1,286 @@
+:root {
+  --paper: #fbfbf9;
+  --ink: #1d2420;
+  --muted: #5f6a64;
+  --line: #dfe3de;
+  --accent: #1f6b52;
+  --late: #a8381f;
+  --raised: #ffffff;
+  font:
+    16px/1.5 ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #151917;
+    --ink: #e6eae7;
+    --muted: #9aa69f;
+    --line: #2d3531;
+    --accent: #7cc7ab;
+    --late: #f0957f;
+    --raised: #1e2421;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+}
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 1.9rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+h2 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+ul {
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 5rem;
+  display: grid;
+  gap: 2.25rem 3.5rem;
+}
+@media (min-width: 56rem) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+  .page > header,
+  .page > footer {
+    grid-column: 1 / -1;
+  }
+}
+.summary {
+  margin-top: 0.4rem;
+  color: var(--muted);
+}
+.late {
+  color: var(--late);
+}
+
+.spaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+.spaces button {
+  border: 1px solid var(--line);
+  background: none;
+  border-radius: 6px;
+  padding: 0.25rem 0.7rem;
+}
+.spaces button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+section + section {
+  margin-top: 2.25rem;
+}
+section > h2,
+details > summary,
+aside > h2 {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+.group + .group {
+  margin-top: 1.25rem;
+}
+h3 {
+  margin: 0.8rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+h3.late {
+  color: var(--late);
+}
+details {
+  margin-top: 1.25rem;
+}
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.item {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.item:last-child {
+  border-bottom: 0;
+}
+.item .body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.item strong {
+  font-weight: 600;
+}
+.item a {
+  color: var(--accent);
+}
+.meta {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.check {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 5px;
+  background: none;
+  position: relative;
+}
+/* A finger-sized target around the small box. */
+.check::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem;
+}
+/* Hovering only marks the edge: after a check-off the next item slides under the pointer, and it
+ * mustn't look done. */
+.check:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.check[disabled] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.item.busy .body {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.change {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.change:last-child {
+  border-bottom: 0;
+}
+.change.undone .what {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.empty {
+  padding: 0.7rem 0;
+  color: var(--muted);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+footer .link {
+  color: inherit;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.65rem 1rem;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+}
+.toast:empty {
+  display: none;
+}
+.toast .link {
+  color: inherit;
+  margin-left: 0.9rem;
+  font-weight: 600;
+}
+
+.connect {
+  max-width: 26rem;
+  margin: 18vh auto 0;
+  padding: 0 1.25rem;
+  display: grid;
+  gap: 0.8rem;
+}
+.connect input {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.connect label {
+  font-weight: 600;
+}
+.primary {
+  justify-self: start;
+  padding: 0.5rem 1.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 600;
+}
+.error {
+  color: var(--late);
+}

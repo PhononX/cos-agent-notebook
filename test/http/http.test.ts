@@ -194,6 +194,31 @@ describe('HTTP API', () => {
     assert.ok(statuses.includes(429))
   })
 
+  it('serves the Today page without a token, and its data only with one', async () => {
+    const { base, port, call } = await httpFixture()
+    for (const [path, type] of [
+      ['/', 'text/html'],
+      ['/app.js', 'text/javascript'],
+      ['/app.css', 'text/css'],
+    ]) {
+      const res = await fetch(base + path)
+      assert.equal(res.status, 200)
+      assert.ok(res.headers.get('content-type')!.startsWith(type!))
+      const csp = res.headers.get('content-security-policy')!
+      assert.match(csp, /default-src 'none'; script-src 'self';/)
+      assert.doesNotMatch(csp, /unsafe/)
+      assert.doesNotMatch(await res.text(), /Dana|Whitfield/)
+    }
+    assert.equal(await raw(port, '/', { host: 'evil.example.com' }), 403)
+    assert.equal((await fetch(`${base}/web/app.js`)).status, 401)
+    assert.equal((await fetch(`${base}/v1/today`)).status, 401)
+
+    const today = await call('GET', '/v1/today')
+    assert.equal(today.status, 200)
+    assert.equal((today.json.actions as { overdue: { total: number } }).overdue.total, 3)
+    assert.equal((await call('GET', '/v1/today?notebooks=workspace:x:y')).status, 403)
+  })
+
   it('publishes an OpenAPI description', async () => {
     const { base } = await httpFixture()
     const doc = (await (await fetch(`${base}/v1/openapi.json`)).json()) as {

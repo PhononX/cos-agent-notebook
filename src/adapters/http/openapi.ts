@@ -75,6 +75,13 @@ export function openApiDocument(): Record<string, unknown> {
         },
       },
       '/v1/notebooks': { get: { summary: 'The notebooks this token can use', responses: ok } },
+      '/v1/today': {
+        get: {
+          summary: 'The Today page: due, waiting, focus, reminders and the latest changes',
+          parameters: [reads[0]],
+          responses: ok,
+        },
+      },
       '/v1/items': {
         get: {
           summary: 'get_items',

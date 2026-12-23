@@ -436,6 +436,16 @@ Starting point: the notebook page in `PhononX/claude-plugins`
 (`plugins/cos/templates/dotcos/brain-template.html`) and the edit operations in
 `plugins/cos/templates/dotcos/notebook-server.mjs` (toggle, replace, add, create, write).
 
+The first page is **Today**, built before the rest because it answers the question that decides
+whether a person trusts the notebook: what have my assistants written, and is it right? It shows
+focus, open actions by when they are due, what the person is waiting on, reminders, and the
+latest changes with who made them; it allows checking items off and undoing a change. It is one
+API read (`GET /v1/today`). The page's own files hold no notebook content and need no token. The
+page asks for the token once and keeps it in the browser; `cos-notebook serve` prints a link
+that carries it after `#` (which browsers never send to a server), only when its output is a
+terminal. A strict content security policy, and putting notebook text on the page only as text,
+keep anything planted in a note from running or sending anything.
+
 ### Sync engine
 
 A command-line client (`cos-notebook sync <url> <folder>`) that keeps a local folder current for
@@ -547,7 +557,8 @@ Hosting also needs these properties throughout the code:
    change; undo; daily log; time zone. A fixture notebook with every file type.
 2. **Local service.** HTTP API, local auth with Host and Origin checks, MCP over stdio and
    Streamable HTTP with the full tool set, and the first agent evaluations.
-3. **Dashboard.** Port the existing notebook page onto the HTTP API.
+3. **Dashboard.** The Today page first, then port the rest of the existing notebook page onto the
+   HTTP API.
 4. **Search and review.** Filters, keyword search, review candidates, change feed.
 5. **Openness.** Export, git endpoint, sync engine, retention, `purge` and `refile`.
 6. **Ready to host.** Multi-notebook routing across personal and workspace spaces, the

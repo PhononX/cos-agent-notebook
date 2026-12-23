@@ -17,9 +17,14 @@ Every setting is an environment variable. They are read in one place, `src/confi
 
 `cos-notebook serve [folder]` serves one notebook, `personal:local:default`:
 
+- the Today page at `/` (the page's files need no token; it asks for one before showing anything,
+  and keeps it in that browser until you choose "Forget the token on this browser");
 - the HTTP API under `/v1`, described at `/v1/openapi.json`;
 - MCP over Streamable HTTP at `/mcp` (stateless; JSON responses);
 - `/healthz` and `/readyz`, which need no token.
+
+In a terminal, `serve` prints a link that opens the page signed in. The link holds the token, so
+don't share it. When the output goes to a file or another program, it prints the address alone.
 
 Every other request needs `Authorization: Bearer <token>` with the token from the token file.
 Request bodies are limited to 2 MB and each token to 20 requests a second (short bursts are

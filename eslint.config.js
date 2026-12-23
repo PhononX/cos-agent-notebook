@@ -15,6 +15,11 @@ export default tseslint.config(
     },
   },
   {
+    // Browser code: `tsc -p web` checks its names against the DOM's types.
+    files: ['web/**/*.js'],
+    rules: { 'no-undef': 'off' },
+  },
+  {
     // Tests spell out notebook lines, where the exact spaces are the point.
     files: ['test/**/*.ts'],
     rules: { 'no-regex-spaces': 'off' },

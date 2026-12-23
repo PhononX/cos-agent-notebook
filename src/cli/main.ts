@@ -19,7 +19,7 @@ Usage:
   cos-notebook init [folder] [--timezone <zone>]   Start a notebook (default folder: $COS_NOTEBOOK_DIR or ~/cos-notebook)
   cos-notebook adopt [folder] [--timezone <zone>]  Make a notebook of a folder that already has notes, as they are
   cos-notebook serve [folder] [--port <n>] [--host <address>]
-                                                  Serve the HTTP API at /v1 and MCP at /mcp (default 127.0.0.1:4317)
+                                                  Serve the Today page at /, the HTTP API at /v1 and MCP at /mcp (default 127.0.0.1:4317)
   cos-notebook mcp [folder]                       Serve MCP over stdio, for an agent that starts the server itself
   cos-notebook --version                          Print the version
   cos-notebook --help                             Show this help
@@ -132,8 +132,9 @@ function localPrincipal(config: Config): Principal {
 const SERVE_HELP = `Usage: cos-notebook serve [folder] [--port <n>] [--host <address>]
 
 Serves the notebook in [folder] (default: $COS_NOTEBOOK_DIR or ~/cos-notebook):
-the HTTP API under /v1 and MCP over Streamable HTTP at /mcp. Every request needs
-the local token, kept in .cos-notebook/token in the notebook folder (created the
+the Today page at /, the HTTP API under /v1 and MCP over Streamable HTTP at /mcp.
+Open the page with the link it prints. Every request for notebook content needs the
+local token, kept in .cos-notebook/token in the notebook folder (created the
 first time, readable only by you): send it as "Authorization: Bearer <token>".
 Listens on 127.0.0.1:4317 unless --host, --port or the environment say otherwise;
 requests must name an allowed host (see docs/configuration.md).`
@@ -178,6 +179,14 @@ async function serve(args: string[]): Promise<number> {
   const shown = config.host.includes(':') ? `[${config.host}]` : config.host
   console.log(`Serving ${dir} at http://${shown}:${port} (HTTP API under /v1, MCP at /mcp).`)
   console.log(`Token: ${tokenFile}`)
+  const page = `http://${config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : shown}:${port}/`
+  // The link opens the page signed in. It carries the token, so it is only for a person at a
+  // terminal, never for output that may be kept in a log.
+  console.log(
+    process.stdout.isTTY
+      ? `Today page (this link signs you in, so don't share it): ${page}#token=${token}`
+      : `Today page: ${page} (paste the token to open it)`,
+  )
   if (!LOCAL_HOSTS.includes(config.host)) {
     console.log(
       `Listening on ${config.host}, not only this computer: anyone who can reach it and has the token can read and change the notebook.`,
