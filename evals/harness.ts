@@ -99,10 +99,11 @@ const SILENT: Logger = { info() {}, warn() {}, error() {} }
 const REFS: Record<Space, NotebookRef> = { personal: PERSONAL, work: WORK }
 
 /** The system prompt is deliberately thin: the tools and their descriptions must carry the work. */
-export function systemPrompt(serverInstructions: string | undefined): string {
+export function systemPrompt(agent: Scenario['agent'], serverInstructions?: string): string {
   return [
-    "You are Alex's chief of staff. Alex talks to you in short messages, often by voice.",
-    'You keep their notebook with the tools you have. Reply briefly.',
+    agent === 'plain'
+      ? 'You are a helpful assistant. The user is Alex. Reply briefly.'
+      : "You are Alex's chief of staff. Alex talks to you in short messages, often by voice.\nYou keep their notebook with the tools you have. Reply briefly.",
     serverInstructions ? `The notebook service says: ${serverInstructions}` : '',
   ]
     .filter(Boolean)
@@ -144,7 +145,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions): Promise
         input_schema: tool.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
       }),
     )
-    const system = systemPrompt(client.getInstructions())
+    const system = systemPrompt(scenario.agent, client.getInstructions())
     const messages: MessageParam[] = []
 
     for (const turn of scenario.turns) {
@@ -202,7 +203,13 @@ export async function runScenario(scenario: Scenario, opts: RunOptions): Promise
     await client.close()
   }
 
-  const checks = await grade(scenario, viewOf(service, access))
+  const checks = [
+    ...(await grade(scenario, viewOf(service, access))),
+    ...gradeReplies(
+      scenario,
+      exchanges.map((e) => e.reply),
+    ),
+  ]
   const after = await snapshot(service, access)
   const calls = exchanges.flatMap((e) => e.calls)
   const metrics: Metrics = {
@@ -298,6 +305,18 @@ export async function grade(scenario: Scenario, view: View): Promise<CheckResult
   return out
 }
 
+export function gradeReplies(scenario: Scenario, replies: readonly string[]): CheckResult[] {
+  return (scenario.replies ?? []).map((r) => {
+    const passed = r.pattern.test(replies[r.turn] ?? '')
+    return {
+      name: r.name,
+      kind: 'reply',
+      passed,
+      ...(passed ? {} : { detail: `the reply doesn't match ${r.pattern}` }),
+    }
+  })
+}
+
 export function viewOf(service: NotebookService, access: Access): View {
   return {
     async items(space, filter = {}) {
@@ -350,7 +369,7 @@ export function duplicatesCreated(before: Snapshot, after: Snapshot): number {
 }
 
 /** A model that makes the scenario's ideal calls, one per step, then ends each turn. */
-export function scriptedModel(ideal: ToolCall[][]): Model {
+export function scriptedModel(ideal: ToolCall[][], replies: readonly string[] = []): Model {
   return {
     async create(params) {
       const userTurns = params.messages
@@ -369,7 +388,7 @@ export function scriptedModel(ideal: ToolCall[][]): Model {
               input: call.arguments,
             },
           ]
-        : [{ type: 'text', text: 'Done.', citations: null }]
+        : [{ type: 'text', text: replies[turn] ?? 'Done.', citations: null }]
       return {
         id: `msg_${turn}_${step}`,
         type: 'message',

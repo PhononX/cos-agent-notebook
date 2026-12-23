@@ -9,7 +9,7 @@ import { tempDir } from '../helpers/tmp.ts'
 
 async function replay(scenario: Scenario, ideal = scenario.ideal) {
   const opts: RunOptions = {
-    model: scriptedModel(ideal),
+    model: scriptedModel(ideal, scenario.idealReplies),
     modelId: 'scripted',
     effort: 'medium',
     fallbacks: false,
@@ -89,6 +89,16 @@ describe('evaluation scenarios', () => {
     assert.equal(r.metrics.duplicatesCreated, 1)
     assert.equal(r.metrics.writes, 1)
     assert.ok(r.checks.some((c) => c.name === 'no note for the misheard name' && !c.passed))
+  })
+
+  it('checks what the agent said, not only what it saved', async () => {
+    const s = byName('before-a-call')
+    const r = await replay({ ...s, idealReplies: ['Good luck!'] })
+    assert.deepEqual(
+      r.checks.map((c) => [c.name, c.passed]),
+      [['brings up the SSO estimate', false]],
+    )
+    assert.equal(r.passed, false)
   })
 
   it('counts writes against a scenario that should only read', async () => {

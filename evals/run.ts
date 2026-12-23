@@ -60,7 +60,7 @@ const results: ScenarioResult[] = []
 for (const scenario of chosen) {
   for (let run = 1; run <= runs; run++) {
     const opts: RunOptions = {
-      model: live ?? scriptedModel(scenario.ideal),
+      model: live ?? scriptedModel(scenario.ideal, scenario.idealReplies),
       modelId: values.ideal ? 'scripted' : values.model,
       effort,
       fallbacks: !values['no-fallbacks'],

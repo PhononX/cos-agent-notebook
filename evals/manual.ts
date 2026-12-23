@@ -23,6 +23,7 @@ import type { Logger } from '../src/domain/ports.ts'
 import {
   duplicatesCreated,
   grade,
+  gradeReplies,
   snapshot,
   viewOf,
   WRITE_TOOLS,
@@ -78,6 +79,7 @@ async function setup(name: string | undefined, dir: string) {
   const state: State = { scenario: scenario.name, before: await snapshot(service, ACCESS) }
   await writeFile(join(dir, 'eval.json'), `${JSON.stringify(state, null, 2)}\n`)
   await writeFile(join(dir, 'calls.jsonl'), '')
+  await rm(join(dir, 'replies.json'), { force: true })
   const script = fileURLToPath(import.meta.url)
   const mcp = {
     mcpServers: { notebook: { command: process.execPath, args: [script, 'serve', dir] } },
@@ -174,7 +176,14 @@ async function check(dir: string) {
     .filter(Boolean)
     .map((l) => JSON.parse(l) as LoggedCall)
   const service = serviceFor(dir)
-  const checks = await grade(scenario, viewOf(service, ACCESS))
+  // Replies are known only when evals/claude.ts ran the agent; by hand, the person judges them.
+  const replies = JSON.parse(
+    await readFile(join(dir, 'replies.json'), 'utf8').catch(() => 'null'),
+  ) as string[] | null
+  const checks = [
+    ...(await grade(scenario, viewOf(service, ACCESS))),
+    ...(replies ? gradeReplies(scenario, replies) : []),
+  ]
   const after = await snapshot(service, ACCESS)
 
   const budget = scenario.maxToolCalls * scenario.turns.length
@@ -202,6 +211,11 @@ async function check(dir: string) {
   for (const c of checks)
     console.log(`  ${c.passed ? 'ok  ' : 'FAIL'} ${c.name}${c.detail ? `: ${c.detail}` : ''}`)
   for (const o of overBudget) console.log(`  FAIL ${o}`)
+  if (!replies) {
+    for (const r of scenario.replies ?? []) {
+      console.log(`  LOOK ${r.name}: judge reply ${r.turn + 1} yourself`)
+    }
+  }
   console.log()
   console.log(
     `Tool calls: ${calls.map((c) => (c.refused ? `${c.tool} (refused: ${c.code})` : c.tool)).join(', ') || 'none'}`,
@@ -218,7 +232,7 @@ async function check(dir: string) {
   )
   await writeFile(
     file,
-    `${JSON.stringify({ scenario: scenario.name, passed, checks, overBudget, metrics, calls }, null, 2)}\n`,
+    `${JSON.stringify({ scenario: scenario.name, passed, checks, overBudget, metrics, calls, replies }, null, 2)}\n`,
   )
   console.log(`Results: ${file}`)
   return passed

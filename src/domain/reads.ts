@@ -102,6 +102,8 @@ export const ReadNoteInput = z.strictObject({
   sections: z.array(z.string()).max(20).optional().describe('Only these sections (## headings)'),
 })
 
+export const TodayInput = z.strictObject({ notebooks: notebooksFilter })
+
 export const StartSessionInput = z.strictObject({
   workspace: z
     .union([z.string(), z.strictObject({ source: z.string(), id: z.string() })])
@@ -418,6 +420,14 @@ export interface ReviewCandidate {
 
 const STALE_KINDS: readonly ItemKind[] = ['action', 'waiting', 'idea', 'inbox']
 
+/** The newest date on an open item that nothing has touched for `days` days, or null. */
+export function staleSince(item: Item, today: string, days: number): string | null {
+  const kind = itemKind(item)
+  if (kind === null || !STALE_KINDS.includes(kind) || !isOpen(item)) return null
+  const newest = newestDate(item)
+  return newest !== null && daysBetween(newest, today) >= days ? newest : null
+}
+
 export function reviewCandidates(
   nbs: readonly LoadedNotebook[],
   opts: { kinds?: readonly ReviewKind[] | undefined; staleDays: number },
@@ -438,11 +448,9 @@ export function reviewCandidates(
       ) {
         out.push({ kind: 'overdue', reason: `due ${due}`, nb, items: [item] })
       }
-      if (want('stale') && STALE_KINDS.includes(kind)) {
-        const newest = newestDate(item)
-        if (newest !== null && daysBetween(newest, nb.now.date) >= opts.staleDays) {
-          out.push({ kind: 'stale', reason: `nothing on it since ${newest}`, nb, items: [item] })
-        }
+      const since = want('stale') ? staleSince(item, nb.now.date, opts.staleDays) : null
+      if (since !== null) {
+        out.push({ kind: 'stale', reason: `nothing on it since ${since}`, nb, items: [item] })
       }
       if (
         want('never_nudged') &&

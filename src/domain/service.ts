@@ -39,6 +39,7 @@ import {
 import { cleanName, renderChecked } from './compose.ts'
 import { NotebookError } from './errors.ts'
 import { setFrontMatterLines } from './front-matter-edit.ts'
+import { GETTING_STARTED, GUIDE } from './guide.ts'
 import { checkRef, formatRef, sameNotebook } from './notebook-ref.ts'
 import {
   ClearNudgesInput,
@@ -82,7 +83,19 @@ import {
   selectItems,
   StartSessionInput,
   type LoadedNotebook,
+  staleSince,
+  TodayInput,
+  type Hit,
 } from './reads.ts'
+import {
+  ADOPTED,
+  AS_THEY_WERE,
+  openActions,
+  openWaiting,
+  STARTED,
+  startsNotebook,
+  undoneChanges,
+} from './today.ts'
 import { parseInput, parseRequest } from './request.ts'
 import { normalize, textSimilarity } from './similarity.ts'
 import { systemTimeZone, zonedNow, type ZonedNow } from './time.ts'
@@ -203,6 +216,11 @@ export interface CompactItem {
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
 const STALE_SEARCH_CHANGES = 30
+/** How many overdue and due-today actions start_session lists; get_items has the rest. */
+const SESSION_DUE = 10
+/** How many items each list on the Today page holds, and how many changes. */
+const TODAY_LIST = 100
+const TODAY_CHANGES = 20
 
 export class NotebookService {
   private readonly store: NotebookStore
@@ -258,7 +276,7 @@ export class NotebookService {
       const changeId = newChangeId()
       const files = await this.commit(notebook, copy, {
         changeId,
-        summary: 'Started the notebook',
+        summary: STARTED,
         by: byActor(actor),
         now,
       })
@@ -339,7 +357,7 @@ export class NotebookService {
       if (asTheyWere.length) {
         await this.commit(notebook, copy, {
           changeId: newChangeId(),
-          summary: `Notes as they were when the notebook was adopted (${asTheyWere.length})`,
+          summary: `${AS_THEY_WERE} (${asTheyWere.length})`,
           by: OUTSIDE,
           now,
           logLine: false,
@@ -369,7 +387,7 @@ export class NotebookService {
       const changeId = newChangeId()
       await this.commit(notebook, copy, {
         changeId,
-        summary: `Adopted the notebook (${parts.join('; ')})`,
+        summary: `${ADOPTED} (${parts.join('; ')})`,
         by: byActor(actor),
         now,
       })
@@ -576,6 +594,53 @@ export class NotebookService {
     }
   }
 
+  /** The Today page's view: what is due, waiting and in focus, and the latest changes. */
+  async todayView(access: Access, input: unknown) {
+    const req = parseInput(TodayInput, input)
+    const refs = narrow(access.notebooks, req.notebooks)
+    const nbs = await this.loadMany(refs)
+    if (!nbs.length) throw new NotebookError('invalid_request', 'There is no notebook to read.')
+    const list = (hits: Hit[]) => ({
+      items: hits.slice(0, TODAY_LIST).map(({ nb, item }) => listed(item, nb.ref)),
+      total: hits.length,
+    })
+    const actions = openActions(nbs)
+    const changes = []
+    for (const nb of nbs) {
+      const recent = await this.history.listChanges(nb.ref, { limit: TODAY_CHANGES })
+      const undone = undoneChanges(recent)
+      for (const c of recent) {
+        const wasUndone = c.changeId !== null && undone.has(c.changeId)
+        changes.push({
+          notebook: nb.name,
+          change_id: c.changeId,
+          summary: c.summary,
+          by: c.author.name,
+          time: c.time,
+          undone: wasUndone,
+          can_undo: c.changeId !== null && !wasUndone && !startsNotebook(c.summary),
+        })
+      }
+    }
+    changes.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+    const { now } = nbs.find((nb) => nb.ref.space.kind === 'personal') ?? nbs[0]!
+    return {
+      today: { date: now.date, time: now.time, weekday: now.weekday, timezone: now.timezone },
+      notebooks: nbs.map((nb) => ({ notebook: nb.name, space: nb.ref.space.kind })),
+      focus: sectionItems(nbs, 'now.md', 'focus'),
+      reminders: sectionItems(nbs, 'nudges.md'),
+      actions: {
+        overdue: list(actions.overdue),
+        today: list(actions.today),
+        next_7_days: list(actions.next_7_days),
+        later: list(actions.later),
+        undated: list(actions.undated),
+      },
+      waiting: list(openWaiting(nbs)),
+      changes: changes.slice(0, TODAY_CHANGES),
+    }
+  }
+
   private async changesSince(
     ref: NotebookRef,
     since: { changeId?: string | undefined; time: number | null },
@@ -596,8 +661,8 @@ export class NotebookService {
 
   /**
    * `start_session`: everything an agent needs to begin, in one call: today in the right time
-   * zone, the combined profile, the filing rules, focus, reminders, counts, and what others
-   * changed since this client's last session.
+   * zone, the guide, the combined profile, the filing rules, what is overdue or due today,
+   * focus, reminders, counts, and what others changed since this client's last session.
    */
   async startSession(access: Access, input: unknown, actorIn: Actor) {
     const actor = checkActor(actorIn)
@@ -628,14 +693,8 @@ export class NotebookService {
     const nbs = await this.loadMany(refs)
     const now = zonedNow(this.clock.now(), profile.timezone)
 
-    const fromNote = (path: string, section?: string) =>
-      nbs.flatMap((nb) =>
-        (nb.copy.note(path)?.items ?? [])
-          .filter(
-            (i) => section === undefined || i.section.some((t) => t.toLowerCase() === section),
-          )
-          .map((i) => listed(i, nb.ref)),
-      )
+    const { overdue, today } = openActions(nbs)
+    const due = [...overdue, ...today]
     const counts = nbs.map((nb) => {
       const open = nb.copy.items().filter((i) => isOpen(i))
       const actions = open.filter((i) => i.path === 'actions.md' && i.checked === false)
@@ -647,6 +706,7 @@ export class NotebookService {
         overdue: actions.filter((i) => (due(i) ?? '9999') < nb.now.date).length,
         waiting: open.filter((i) => i.path === 'waiting.md' && i.checked === false).length,
         inbox: open.filter((i) => i.path === 'inbox.md').length,
+        stale: open.filter((i) => staleSince(i, nb.now.date, profile.settings.stale_days)).length,
       }
     })
 
@@ -681,6 +741,10 @@ export class NotebookService {
     return {
       today: { date: now.date, time: now.time, weekday: now.weekday, timezone: now.timezone },
       current_workspace: profile.current,
+      guide: {
+        ...GUIDE,
+        ...(profile.about_me.length ? {} : { getting_started: GETTING_STARTED }),
+      },
       profile: {
         settings: profile.settings,
         about_me: profile.about_me,
@@ -691,9 +755,13 @@ export class NotebookService {
         rules: FILING_RULES,
         where_things_go: profile.rules.filter((r) => r.section.toLowerCase() === 'where things go'),
       },
-      focus: fromNote('now.md', 'focus'),
-      this_week: fromNote('now.md', 'this week'),
-      reminders: fromNote('nudges.md'),
+      due: {
+        items: due.slice(0, SESSION_DUE).map(({ nb, item }) => listed(item, nb.ref)),
+        total: due.length,
+      },
+      focus: sectionItems(nbs, 'now.md', 'focus'),
+      this_week: sectionItems(nbs, 'now.md', 'this week'),
+      reminders: sectionItems(nbs, 'nudges.md'),
       counts,
       changes_by_others: {
         since: new Date(last).toISOString(),
@@ -1111,6 +1179,12 @@ export class NotebookService {
           `There is no change ${changeId} in this notebook's history. Changes older than the retention window can't be undone.`,
         )
       }
+      if (startsNotebook(record.summary)) {
+        throw new NotebookError(
+          'invalid_value',
+          `Change ${changeId} made this folder a notebook; undoing it would remove the notebook's own files.`,
+        )
+      }
       const copy = await WorkingCopy.load(this.store, notebook)
       const conflicts: string[] = []
       for (const f of record.files) {
@@ -1349,6 +1423,15 @@ function fileSummary(f: FileChange): FileSummary {
     path: f.path,
     status: f.before === null ? 'created' : f.after === null ? 'deleted' : 'changed',
   }
+}
+
+/** The items of one note in every notebook, or of one of its sections. */
+function sectionItems(nbs: readonly LoadedNotebook[], path: string, section?: string) {
+  return nbs.flatMap((nb) =>
+    (nb.copy.note(path)?.items ?? [])
+      .filter((i) => section === undefined || i.section.some((t) => t.toLowerCase() === section))
+      .map((i) => listed(i, nb.ref)),
+  )
 }
 
 function listed(item: Item, notebook: NotebookRef): ListedItem {

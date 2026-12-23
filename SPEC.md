@@ -45,8 +45,10 @@ change it when the design changes.
 - No language model inside the service, for writing, summarizing or classifying. (A local
   embedding model for search is allowed; see Search.)
 - No billing, payments, plans or pricing. A hosted deployment adds those around the service.
-- No agent behavior: when to capture, how to brief, how to speak. That lives in agent plugins
-  that call this service.
+- No agent behavior beyond one short guide: how to brief, how to speak and what to do on a
+  schedule live in agent plugins that call this service. The guide (see Designing for agents)
+  exists because most assistants connect with nothing but the tools, and a notebook nobody
+  thinks to write to or read from is worth nothing.
 - No integration with any specific identity provider. Authentication is generic (see Auth).
 - No shared team notebooks, for now. Every notebook belongs to one person; a team's shared
   record usually lives in other tools, which each person's notebook points to. The naming leaves
@@ -279,9 +281,9 @@ and must ask the person before reorganizing anything.
 
 1. **One call to start a session.** `start_session` takes the workspace the conversation is in,
    when the client knows it (a notebook, or the client's own id for the workspace), and returns
-   everything an agent needs to begin: the combined profile across the person's notebooks, today's date and weekday in the notebook's time zone, the filing rules
+   everything an agent needs to begin: the guide, the combined profile across the person's notebooks, today's date and weekday in the notebook's time zone, the filing rules
    for this notebook's space (from `docs/spaces.md` and any rules of its own), current focus,
-   reminders to raise, counts of open, due and overdue items, and changes made by others
+   what is overdue or due today, reminders to raise, counts of open, overdue and stale items, and changes made by others
    (people on the dashboard, other agents) since this client's last session.
 2. **One call per exchange.** `apply_changes` takes a list of operations and applies them
    atomically as one commit: all succeed or none do. An exchange that files a decision, an
@@ -311,7 +313,8 @@ and must ask the person before reorganizing anything.
    line, which only a real change adds.
 8. **Undo.** `undo` reverts one earlier change by its change id (a new commit, so history is
    kept). Every write returns its change id. Daily log lines are kept, and a new one records the
-   undo. When later changes touched the same lines, undo is refused and names the files.
+   undo. When later changes touched the same lines, undo is refused and names the files. The
+   change that made the folder a notebook can't be undone.
 9. **Dates are absolute.** Tools take `YYYY-MM-DD` dates; the agent turns "Friday" into a date
    using the date `start_session` returned. The service never guesses.
 10. **Reads fit in a context window.** Every read takes `limit` (default 50) and returns a
@@ -333,6 +336,16 @@ and must ask the person before reorganizing anything.
     quoted email, say). Tool results return content in clearly marked fields, never as text
     addressed to the agent.
 
+14. **One short guide, the same for every assistant.** It says when to save something without
+    being asked (promises, waits, decisions, lasting facts; not small talk or half-thoughts) and
+    when to bring something up (what is overdue at the start; what is open with a person before
+    the person meets them; a cleanup when stale items pile up). It is fixed text in
+    `src/domain/guide.ts`. `start_session` returns it, the MCP server's instructions carry its
+    essence, and the main tools' descriptions repeat their part, because clients differ in what
+    they pass on to the model. The person's own rules win over it, and it adds how to get
+    started while `about-me.md` is empty. The evaluations test it with a plain assistant that
+    merely has the notebook connected.
+
 ## Interfaces
 
 ### MCP
@@ -349,7 +362,7 @@ the name out, and a client granted several is refused until it names one.
 
 | Tool | Purpose |
 | --- | --- |
-| `start_session` | Profile, today's date in the notebook's time zone, focus, reminders, open-item counts, changes by others since this client's last session |
+| `start_session` | The guide, profile, today's date in the notebook's time zone, what is overdue or due today, focus, reminders, counts of open and stale items, changes by others since this client's last session |
 | `get_items` | Items of one or more kinds (`action`, `waiting`, `idea`, `link`, `fact`, `decision`, `inbox`, `catch_up`), filtered by person, project, area, status, due before or after, untouched for N days |
 | `read_note` | One note (person, project, area, draft, brief, profile file…), optionally limited to sections, with item ids |
 | `search` | Filters, keyword and (when enabled) semantic search; compact results with ids |

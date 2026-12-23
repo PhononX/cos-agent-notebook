@@ -282,7 +282,23 @@ describe('start_session', () => {
       overdue: 3,
       waiting: 2,
       inbox: 5,
+      stale: 1,
     })
+    assert.deepEqual(
+      s.due.items.map((i) => i.fields.due),
+      ['2026-10-14', '2026-10-16', '2026-10-16'],
+    )
+    assert.equal(s.due.total, 3)
+  })
+
+  it('gives every agent the guide, and how to get started only while about-me.md is empty', async () => {
+    const { service, store } = await fixtureService()
+    const known = await service.startSession(access, {}, AGENT)
+    assert.ok(known.guide.saving.length && known.guide.bringing_up.length)
+    assert.equal('getting_started' in known.guide, false)
+    await store.write(NB, [{ path: 'about-me.md', content: '# About me\n\n## Role\n' }])
+    const empty = await service.startSession(access, {}, AGENT)
+    assert.match(String((empty.guide as { getting_started?: string }).getting_started), /about-me/)
   })
 
   it("shows changes others made since this client's last session, not its own", async () => {

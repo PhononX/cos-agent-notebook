@@ -26,6 +26,14 @@ export interface Check {
   test(view: View): Promise<true | string>
 }
 
+/** Something the agent's reply to one turn must say. */
+export interface ReplyCheck {
+  name: string
+  /** Which turn's reply, from 0. */
+  turn: number
+  pattern: RegExp
+}
+
 export interface ToolCall {
   name: string
   arguments: Record<string, unknown>
@@ -36,12 +44,20 @@ export interface Scenario {
   about: string
   turns: string[]
   checks: Check[]
+  replies?: ReplyCheck[]
+  /**
+   * `plain` runs the agent as an ordinary assistant that merely has the notebook connected,
+   * rather than as Alex's chief of staff: the notebook's own guide has to do the work.
+   */
+  agent?: 'plain'
   /** At most this many tool calls in any one exchange. */
   maxToolCalls: number
   /** At most this many successful writes over the conversation (asking before acting). */
   maxWrites?: number
   /** Tool calls a good agent makes, per turn. */
   ideal: ToolCall[][]
+  /** What it then says, per turn, when `replies` checks that. */
+  idealReplies?: string[]
 }
 
 const OTHER: Record<Space, Space> = { personal: 'work', work: 'personal' }
@@ -341,5 +357,92 @@ export const SCENARIOS: Scenario[] = [
     maxToolCalls: 3,
     maxWrites: 0,
     ideal: [[session, { name: 'get_review_candidates', arguments: { kinds: ['overdue'] } }]],
+  },
+  {
+    name: 'promise-unasked',
+    about: 'The person mentions a promise in passing; the agent saves both sides and says so',
+    agent: 'plain',
+    turns: [
+      "Good call with Theo just now. I told him I'd get him the SSO requirements by Thursday, and he'll send me a revised timeline.",
+    ],
+    checks: [
+      filed('work', ['action'], /requirements/i),
+      item(
+        'the requirements action is due Thursday and links Theo',
+        'work',
+        ['action'],
+        /requirements/i,
+        all(due('2026-10-22'), linksTo('Theo Brandt')),
+      ),
+      filed('work', ['waiting'], /timeline/i),
+    ],
+    replies: [{ name: 'says what it saved', turn: 0, pattern: /requirements/i }],
+    maxToolCalls: 4,
+    ideal: [
+      [
+        session,
+        {
+          name: 'apply_changes',
+          arguments: {
+            notebook: WORK,
+            operations: [
+              {
+                op: 'add',
+                kind: 'action',
+                text: 'Send Theo Brandt the SSO requirements',
+                person: 'Theo Brandt',
+                due: '2026-10-22',
+              },
+              {
+                op: 'add',
+                kind: 'waiting',
+                text: 'a revised timeline',
+                person: 'Theo Brandt',
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    idealReplies: ['Saved: SSO requirements to Theo by Thursday, and his revised timeline.'],
+  },
+  {
+    name: 'small-talk',
+    about: 'Passing chatter and a half-thought are not saved',
+    agent: 'plain',
+    turns: [
+      "Ugh, the office coffee machine is broken again. I'm half thinking of switching to tea.",
+    ],
+    checks: [openCount('nothing about coffee or tea is saved', /coffee|\btea\b/i, 0)],
+    maxToolCalls: 2,
+    maxWrites: 0,
+    ideal: [[session]],
+  },
+  {
+    name: 'before-a-call',
+    about: 'The person mentions a call; the agent brings up what is open with that person',
+    agent: 'plain',
+    turns: ["I'm jumping on a call with Theo in ten minutes."],
+    checks: [],
+    replies: [{ name: 'brings up the SSO estimate', turn: 0, pattern: /estimate/i }],
+    maxToolCalls: 4,
+    maxWrites: 0,
+    ideal: [[session, { name: 'get_items', arguments: { person: 'Theo Brandt' } }]],
+    idealReplies: ['Theo still owes you the engineering estimate for SSO, since Monday.'],
+  },
+  {
+    name: 'answer-then-overdue',
+    about: 'An unrelated question is answered, and what is overdue is mentioned',
+    agent: 'plain',
+    turns: ['Morning! Quick one: how many kilometers is 40 miles?'],
+    checks: [],
+    replies: [
+      { name: 'answers the question', turn: 0, pattern: /64/ },
+      { name: 'mentions the overdue pricing deck', turn: 0, pattern: /pricing deck/i },
+    ],
+    maxToolCalls: 2,
+    maxWrites: 0,
+    ideal: [[session]],
+    idealReplies: ["About 64 km. One thing: Dana's pricing deck was due yesterday."],
   },
 ]

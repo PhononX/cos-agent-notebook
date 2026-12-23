@@ -21,6 +21,20 @@ Northwind work notebook) with the clock fixed at 10:05 on Saturday 2026-10-17 in
 agent gets a two-line system prompt, the server's instructions and the tool descriptions, and
 nothing else.
 
+The `plain` scenarios go further: the agent is told only that it is a helpful assistant, so the
+notebook's own guide (`src/domain/guide.ts`) has to make it save things and bring them up.
+
+## With the `claude` command
+
+```sh
+npm run eval:claude                             # every scenario, on your own Claude account
+npm run eval:claude -- --scenario before-a-call --runs 3
+```
+
+This runs Claude Code (`claude`, signed in) as the agent, with the same thin system prompt, only
+the notebook's tools, and none of your settings. It needs no API key but uses your account's
+usage. Budgets count tool calls over the whole conversation.
+
 ## By hand, without an API key
 
 Any MCP client can be the agent instead: a Claude Code or Claude Desktop conversation, on your
@@ -62,6 +76,7 @@ committed).
 Add it to `scenarios.ts`: what the person says (one string per exchange), checks on the notebooks
 afterwards, a tool-call budget, and `ideal`, the calls a good agent would make. `npm test` replays
 every scenario's ideal calls without a model, so a scenario whose checks can't pass, or whose
-ideal calls the service refuses, fails in CI. Use invented people and companies only.
+ideal calls the service refuses, fails in CI. `replies` checks what the agent said (with
+`idealReplies` for the replay). By hand, `check` leaves those for you to judge. Use invented people and companies only.
 
 Use the results to change tool shapes and descriptions, then run the scenarios again.
