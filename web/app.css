@@ -204,6 +204,12 @@ summary {
   font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
+.change > div {
+  min-width: 0;
+}
+.change > .link {
+  flex: none;
+}
 .change:last-child {
   border-bottom: 0;
 }
