@@ -19,6 +19,32 @@ export function tokens(s: string): string[] {
   return n ? n.split(' ') : []
 }
 
+/** A word without its common English endings, so "decks" finds "deck" and "price" finds
+ * "pricing". Only for comparing two words: the result isn't always a word itself. */
+export function stem(word: string): string {
+  let w = word
+  if (w.length > 4 && /ie[sd]$/.test(w)) w = `${w.slice(0, -3)}y`
+  else if (/(ss|sh|ch|x|zz)es$/.test(w)) w = w.slice(0, -2)
+  else if (w.length > 3 && /[^sui]s$/.test(w)) w = w.slice(0, -1)
+  const cut = /^(.{3,})ing$/.exec(w) ?? /^(.{2,}[^e])ed$/.exec(w)
+  if (cut && /[aeiouy]/.test(cut[1]!)) w = cut[1]!
+  if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1)
+  if (w.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(w)) w = w.slice(0, -1)
+  return w
+}
+
+const SMALL_WORDS = new Set(
+  'a an the and or of to in on at by for from with about is are was were'.split(' '),
+)
+
+/** The words of a search query that matter: no possessive "s", and no "for" or "the" unless
+ * there is nothing else. */
+export function queryWords(query: string): string[] {
+  const all = [...new Set(tokens(query.replace(/(\p{L})['’]s(?!\p{L})/gu, '$1')))]
+  const words = all.filter((w) => !SMALL_WORDS.has(w))
+  return words.length ? words : all
+}
+
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0
   if (!a.length) return b.length

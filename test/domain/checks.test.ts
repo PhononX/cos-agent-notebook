@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { checkName, type KnownName } from '../../src/domain/names.ts'
 import { findSecret } from '../../src/domain/secrets.ts'
-import { normalize, phraseMatches, textSimilarity } from '../../src/domain/similarity.ts'
+import { normalize, phraseMatches, stem, textSimilarity } from '../../src/domain/similarity.ts'
 import { zonedNow } from '../../src/domain/time.ts'
 import { isDate, nameProblem, parseSrc } from '../../src/format/values.ts'
 import { pathProblem, noteType } from '../../src/format/layout.ts'
@@ -151,5 +151,30 @@ describe('time zones', () => {
     })
     assert.equal(zonedNow(at, 'Asia/Tokyo').date, '2026-10-17')
     assert.equal(zonedNow(new Date('2026-10-17T00:00:00Z'), 'UTC').time, '00:00')
+  })
+})
+
+describe('stem', () => {
+  it('gives the common forms of a word the same stem', () => {
+    for (const group of [
+      ['deck', 'decks'],
+      ['price', 'prices', 'priced', 'pricing'],
+      ['plan', 'plans', 'planned', 'planning'],
+      ['company', 'companies'],
+      ['match', 'matches', 'matched'],
+      ['call', 'calls', 'calling'],
+      ['address', 'addresses'],
+      ['hire', 'hired', 'hiring'],
+      ['meet', 'meeting', 'meetings'],
+      ['carry', 'carries', 'carried'],
+    ]) {
+      assert.equal(new Set(group.map(stem)).size, 1, `${group.join()}: ${group.map(stem).join()}`)
+    }
+  })
+
+  it('leaves short words and words that only look inflected alone', () => {
+    for (const w of ['is', 'red', 'king', 'string', 'need', 'status', 'analysis', '2026']) {
+      assert.equal(stem(w), w)
+    }
   })
 })

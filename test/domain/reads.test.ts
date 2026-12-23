@@ -52,6 +52,57 @@ describe('get_items', () => {
     )
   })
 
+  it('finds a person by part of their name, and says who it covered', async () => {
+    const { service, apply } = await fixtureService()
+    const full = await service.getItems(access, { person: 'Dana Whitfield' })
+    assert.deepEqual(full.warnings, [])
+    const first = await service.getItems(access, { person: 'dana' })
+    assert.deepEqual(first.items, full.items)
+    assert.equal(first.warnings[0]!.code, 'partial_name')
+    assert.match(first.warnings[0]!.message, /covers Dana Whitfield\.$/)
+
+    await apply(
+      [{ op: 'add', kind: 'action', text: 'Call Dana Ortiz back', person: 'Dana Ortiz' }],
+      { confirm_new_names: ['Dana Ortiz'] },
+    )
+    const both = await service.getItems(access, { person: 'Dana' })
+    assert.equal(both.total, full.total + 1)
+    assert.match(both.warnings[0]!.message, /covers Dana Ortiz, Dana Whitfield\. Use one full name/)
+    // A full name covers only that person.
+    assert.equal((await service.getItems(access, { person: 'Dana Whitfield' })).total, full.total)
+  })
+
+  it('covers only names of the type asked for', async () => {
+    const { service } = await fixtureService()
+    const project = await service.getItems(access, { project: 'Acme' })
+    assert.ok(project.total > 0)
+    const person = await service.getItems(access, { person: 'Acme' })
+    assert.equal(person.total, 0)
+    assert.equal(person.warnings[0]!.code, 'unknown_name')
+  })
+
+  it('says when a name or note does not exist, instead of only returning nothing', async () => {
+    const { service } = await fixtureService()
+    const typo = await service.getItems(access, { person: 'Dana Whitfeld' })
+    assert.equal(typo.total, 0)
+    assert.equal(typo.warnings[0]!.code, 'unknown_name')
+    assert.match(typo.warnings[0]!.message, /Closest: Dana Whitfield/)
+    const nobody = await service.getItems(access, { person: 'Zebulon' })
+    assert.deepEqual(nobody.warnings[0]!.closest, [])
+    const blank = await service.getItems(access, { person: ' ' })
+    assert.equal(blank.total, 0)
+    assert.equal(blank.warnings[0]!.code, 'unknown_name')
+    const note = await service.getItems(access, { file: 'projects/Nope.md' })
+    assert.equal(note.warnings[0]!.code, 'unknown_note')
+    // A known name with nothing open is a plain empty result.
+    const none = await service.getItems(access, {
+      person: 'Dana Whitfield',
+      due_before: '2000-01-01',
+    })
+    assert.equal(none.total, 0)
+    assert.deepEqual(none.warnings, [])
+  })
+
   it('pages with limit and cursor', async () => {
     const { service } = await fixtureService()
     const first = await service.getItems(access, { status: 'all', limit: 5 })
@@ -84,6 +135,52 @@ describe('search', () => {
     const archived = await service.search(access, { query: 'conference sponsorship' })
     assert.equal(archived.items[0]!.file, 'archive/2026-10.md')
     assert.equal((await service.search(access, { query: 'zebra crossing' })).total, 0)
+  })
+
+  it('finds other forms of a word, and ignores possessives and small words', async () => {
+    const { service } = await fixtureService()
+    const deck = await service.search(access, { query: 'pricing deck' })
+    for (const query of ['pricing decks', 'the price deck', 'deck for pricing']) {
+      const r = await service.search(access, { query })
+      assert.equal(r.total, deck.total, query)
+    }
+    const dana = await service.search(access, { query: 'Dana Whitfield deck' })
+    assert.ok(dana.total > 0)
+    assert.equal(
+      (await service.search(access, { query: 'Dana Whitfield’s deck' })).total,
+      dana.total,
+    )
+  })
+
+  it('ranks the words as written above other forms', async () => {
+    const { service, apply } = await fixtureService()
+    await apply([
+      { op: 'add', kind: 'inbox', text: 'Quokka sightings' },
+      { op: 'add', kind: 'inbox', text: 'Quokka sighting' },
+    ])
+    const r = await service.search(access, { query: 'sighting', kinds: ['inbox'] })
+    assert.deepEqual(
+      r.items.map((i) => i.text),
+      ['Quokka sighting', 'Quokka sightings'],
+    )
+  })
+
+  it('says which words nothing has when no item has them all', async () => {
+    const { service } = await fixtureService()
+    const r = await service.search(access, { query: 'zebra for Dana' })
+    assert.equal(r.total, 0)
+    assert.equal(r.warnings[0]!.code, 'no_item_has_every_word')
+    const words = r.warnings[0]!.words as Record<string, number>
+    assert.equal(words.zebra, 0)
+    assert.ok(words.dana! > 0)
+    assert.equal(words.for, undefined)
+  })
+
+  it('takes part of a name as a filter too', async () => {
+    const { service } = await fixtureService()
+    const r = await service.search(access, { query: 'deck', person: 'Dana' })
+    assert.ok(r.total > 0)
+    assert.equal(r.warnings[0]!.code, 'partial_name')
   })
 })
 

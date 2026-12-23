@@ -514,6 +514,26 @@ describe('unified reads', () => {
     assert.ok(workOnly.every((i) => i.notebook === 'workspace:northwind:alex'))
     assert.equal((await refusal(service.listItems([]))).code, 'invalid_request')
   })
+
+  it('work out part of a name in each notebook by itself', async () => {
+    const { service } = await twoNotebooks()
+    const add = (nb: typeof work, text: string, person: string) =>
+      service.applyChanges(nb, { operations: [{ op: 'add', kind: 'action', text, person }] }, AGENT)
+    await add(work, 'Send Rowan Hale the plan', 'Rowan Hale')
+    await add(personal, 'Lunch with Rowan', 'Rowan')
+    const r = await service.getItems({ notebooks: [personal, work] }, { person: 'Rowan' })
+    assert.deepEqual(
+      r.items.map((i) => i.notebook),
+      ['personal:alex:default', 'workspace:northwind:alex'],
+    )
+    assert.deepEqual(r.warnings[0]!.matches, [
+      { notebook: 'workspace:northwind:alex', names: ['Rowan Hale'] },
+    ])
+    // A name only one of them knows is no reason to warn.
+    const one = await service.getItems({ notebooks: [personal, work] }, { person: 'Rowan Hale' })
+    assert.equal(one.total, 1)
+    assert.deepEqual(one.warnings, [])
+  })
 })
 
 describe('what lives only in the personal notebook', () => {

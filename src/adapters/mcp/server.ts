@@ -57,13 +57,13 @@ const DESCRIPTIONS = {
 Pass "workspace" when you know which workspace the conversation is in: the work notebook's name, or your own id for it.
 Example: { "workspace": { "source": "slack", "id": "T024BE7LD" } }`,
 
-  get_items: `List items (actions, waiting items, ideas, links, facts, decisions, inbox, catch-up) across the person's notebooks, filtered. Open items only unless status says otherwise. Each item has an id to use in apply_changes.
+  get_items: `List items (actions, waiting items, ideas, links, facts, decisions, inbox, catch-up) across the person's notebooks, filtered. Open items only unless status says otherwise. Each item has an id to use in apply_changes. Part of a name works ("Dana"); warnings say which names it covered, or that no such name exists. Read them before telling the person there is nothing.
 Example: { "kinds": ["action"], "due_before": "2026-10-20" }   Example: { "person": "Dana Whitfield" }`,
 
   read_note: `Read one whole note: a person, project, area, draft, brief or profile file. Optionally only some of its sections. Returns its text, front matter and items with ids.
 Example: { "notebook": "personal:alex:default", "path": "people/Dana Whitfield.md" }`,
 
-  search: `Find items containing every word of a query, across all notes including the archive and the daily log. Use it to answer "what did we say about…" or to find an item when you have no id.
+  search: `Find items containing every word of a query, in any form ("decks" finds "deck"), across all notes including the archive and the daily log. It matches words, not meaning: if nothing comes back, warnings say which words are missing, so try others. Use it to answer "what did we say about…" or to find an item when you have no id.
 Example: { "query": "pricing deck" }`,
 
   resolve_names: `Check names before writing: for each name, whether it's an existing person, project or area (and its exact spelling), close to one (probably a mishearing), or new. Useful after a voice transcript.

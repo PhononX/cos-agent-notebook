@@ -483,18 +483,28 @@ export class NotebookService {
   async getItems(access: Access, input: unknown) {
     const req = parseInput(GetItemsInput, input)
     const nbs = await this.loadMany(narrow(access.notebooks, req.notebooks))
-    const selected = selectItems(nbs, req).map(({ nb, item }) => listed(item, nb.ref))
-    return page(selected, req)
+    const { hits, warnings } = selectItems(nbs, req)
+    return {
+      ...page(
+        hits.map(({ nb, item }) => listed(item, nb.ref)),
+        req,
+      ),
+      warnings,
+    }
   }
 
   /** `search`: notes and items containing every word of a query, best matches first. */
   async search(access: Access, input: unknown) {
     const req = parseInput(SearchInput, input)
     const nbs = await this.loadMany(narrow(access.notebooks, req.notebooks))
-    return page(
-      searchItems(nbs, req).map(({ nb, item }) => listed(item, nb.ref)),
-      req,
-    )
+    const { hits, warnings } = searchItems(nbs, req)
+    return {
+      ...page(
+        hits.map(({ nb, item }) => listed(item, nb.ref)),
+        req,
+      ),
+      warnings,
+    }
   }
 
   /** `resolve_names`: the closest existing people, projects and areas for each name, in each notebook. */

@@ -1,7 +1,7 @@
 // Name checks: a name close to an existing person, project or area, but not the same, is
 // probably a transcription error ("Dana Whitfeld"), so it's refused with the closest matches.
 
-import { editSimilarity, normalize } from './similarity.ts'
+import { editSimilarity, normalize, tokens } from './similarity.ts'
 
 export type NameType = 'person' | 'project' | 'area' | 'link'
 
@@ -51,6 +51,27 @@ export function closestNames(name: string, known: readonly KnownName[], limit = 
     .filter((m) => m.score > 0.5)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
     .slice(0, limit)
+}
+
+/** The known names a read means by `name`: that name, or else every name containing all its words
+ * ("Dana" finds "Dana Whitfield"). Looser than `checkName`, because a read changes nothing. */
+export function lookUpName(
+  name: string,
+  known: readonly KnownName[],
+): { exact: boolean; names: string[] } {
+  const target = normalize(name)
+  const exact = known.find((k) => normalize(k.name) === target)
+  if (exact) return { exact: true, names: [exact.name] }
+  const words = tokens(name)
+  const found = new Map<string, string>()
+  if (words.length) {
+    for (const k of known) {
+      const have = tokens(k.name)
+      const key = have.join(' ')
+      if (!found.has(key) && words.every((w) => have.includes(w))) found.set(key, k.name)
+    }
+  }
+  return { exact: false, names: [...found.values()].sort((a, b) => a.localeCompare(b)) }
 }
 
 export function checkName(name: string, known: readonly KnownName[]): NameCheck {

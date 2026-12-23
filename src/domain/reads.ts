@@ -6,10 +6,11 @@ import { z } from 'zod'
 import { ITEM_KINDS, KIND_LAYOUT, kindOfFile, noteName, type ItemKind } from '../format/layout.ts'
 import type { Item } from '../format/note.ts'
 import { DATE } from '../format/values.ts'
+import type { Warning } from './batch.ts'
 import { NotebookError } from './errors.ts'
-import { checkName, type KnownName } from './names.ts'
+import { checkName, closestNames, lookUpName, type KnownName } from './names.ts'
 import { formatRef, type NotebookRef } from './notebook-ref.ts'
-import { normalize, textSimilarity, tokens } from './similarity.ts'
+import { normalize, queryWords, stem, textSimilarity } from './similarity.ts'
 import { daysBetween, type ZonedNow } from './time.ts'
 import type { WorkingCopy } from './working-copy.ts'
 
@@ -36,15 +37,19 @@ const notebooksFilter = z
     'Only these notebooks, like ["personal:alex:default"]; all the client may read if left out',
   )
 const kindsFilter = z.array(z.enum(ITEM_KINDS as [ItemKind, ...ItemKind[]])).optional()
+const nameFilter = z
+  .string()
+  .optional()
+  .describe('A name, or part of one ("Dana"); warnings say which names it matched')
 const date = z.string().describe('YYYY-MM-DD')
 
 export const GetItemsInput = z.strictObject({
   notebooks: notebooksFilter,
   kinds: kindsFilter,
   file: z.string().optional().describe('Only items in this note, like projects/Q4 Launch.md'),
-  person: z.string().optional(),
-  project: z.string().optional(),
-  area: z.string().optional(),
+  person: nameFilter,
+  project: nameFilter,
+  area: nameFilter,
   status: z.enum(['open', 'done', 'all']).optional().describe('open (default), done or all'),
   due_before: date.optional(),
   due_after: date.optional(),
@@ -64,8 +69,8 @@ export const SearchInput = z.strictObject({
   notebooks: notebooksFilter,
   kinds: kindsFilter,
   file: z.string().optional(),
-  person: z.string().optional(),
-  project: z.string().optional(),
+  person: nameFilter,
+  project: nameFilter,
   limit,
   cursor,
 })
@@ -168,15 +173,89 @@ export function isOpen(item: Item): boolean {
   return true
 }
 
-function mentions(item: Item, name: string): boolean {
-  const n = normalize(name)
-  return item.links.some((l) => normalize(l) === n) || normalize(noteName(item.path) ?? '') === n
+const NAME_FILTERS = ['person', 'project', 'area'] as const
+type NameFilter = (typeof NAME_FILTERS)[number]
+
+/** For one notebook: the normalized names each name filter covers. */
+type FilterNames = Map<NameFilter, Set<string>>
+
+/** Works out which names the person, project and area filters mean in each notebook. A filter that
+ * isn't a full name covers every name containing it, and one that matches nothing is reported:
+ * an empty result must never pass for "nothing to do" when the name was simply not found. */
+function resolveFilters(
+  nbs: readonly LoadedNotebook[],
+  input: Partial<Record<NameFilter, string | undefined>>,
+): { names: Map<LoadedNotebook, FilterNames>; warnings: Warning[] } {
+  const names = new Map<LoadedNotebook, FilterNames>(nbs.map((nb) => [nb, new Map()]))
+  const warnings: Warning[] = []
+  const filters = NAME_FILTERS.filter((f) => input[f] !== undefined)
+  if (!filters.length) return { names, warnings }
+  const known = new Map(nbs.map((nb) => [nb, distinctNames(knownNamesOf(nb.copy))]))
+  for (const filter of filters) {
+    const name = input[filter]!.trim()
+    const partial: { notebook: string; names: string[] }[] = []
+    let found = false
+    for (const nb of nbs) {
+      const all = known.get(nb)!
+      const exact = lookUpName(name, all)
+      // Part of a name covers only names that could be of this type.
+      const match = exact.exact ? exact : lookUpName(name, ofType(all, filter))
+      if (match.names.length) found = true
+      if (match.names.length && !match.exact)
+        partial.push({ notebook: nb.name, names: match.names })
+      names.get(nb)!.set(filter, new Set(match.names.map(normalize)))
+    }
+    if (partial.length) {
+      const included = [...new Set(partial.flatMap((p) => p.names))]
+      warnings.push({
+        code: 'partial_name',
+        message: `"${name}" isn't a full name in ${partial.map((p) => p.notebook).join(', ')}; this covers ${included.join(', ')}.${included.length > 1 ? ' Use one full name to narrow it.' : ''}`,
+        [filter]: name,
+        matches: partial,
+      })
+    }
+    if (!found) {
+      const closest = closestNames(
+        name,
+        nbs.flatMap((nb) => ofType(known.get(nb)!, filter)),
+      ).map((m) => m.name)
+      warnings.push({
+        code: 'unknown_name',
+        message: `No ${filter} called "${name}" in these notebooks, so nothing matched.${closest.length ? ` Closest: ${closest.join(', ')}. If you meant one of these, repeat with that name.` : ''}`,
+        [filter]: name,
+        closest,
+      })
+    }
+  }
+  return { names, warnings }
+}
+
+/** Each name once, as its note's type when it has a note. */
+function distinctNames(known: readonly KnownName[]): KnownName[] {
+  const out = new Map<string, KnownName>()
+  for (const k of known) {
+    const key = normalize(k.name)
+    if (!out.has(key) || (out.get(key)!.type === 'link' && k.type !== 'link')) out.set(key, k)
+  }
+  return [...out.values()]
+}
+
+/** Names of this type, and linked names without a note, which could be of any type. */
+function ofType(known: readonly KnownName[], type: NameFilter): KnownName[] {
+  return known.filter((k) => k.type === type || k.type === 'link')
+}
+
+function mentions(item: Item, names: ReadonlySet<string>): boolean {
+  return (
+    names.has(normalize(noteName(item.path) ?? '')) ||
+    item.links.some((l) => names.has(normalize(l)))
+  )
 }
 
 function inScope(
   item: Item,
   input: { kinds?: ItemKind[] | undefined; file?: string | undefined },
-  named: string[],
+  named: FilterNames,
 ) {
   if (input.file !== undefined) return item.path === input.file
   const kind = itemKind(item)
@@ -184,26 +263,35 @@ function inScope(
   if (kind !== null) return true
   // Items in a person's, project's or area's own note count when asked about them.
   const own = noteName(item.path)
-  return own !== null && named.some((n) => normalize(n) === normalize(own))
+  return own !== null && [...named.values()].some((names) => names.has(normalize(own)))
+}
+
+export interface Hit {
+  nb: LoadedNotebook
+  item: Item
 }
 
 export function selectItems(
   nbs: readonly LoadedNotebook[],
   input: GetItemsInput,
-): { nb: LoadedNotebook; item: Item }[] {
-  const named = [input.person, input.project, input.area].filter(
-    (x): x is string => x !== undefined,
-  )
+): { hits: Hit[]; warnings: Warning[] } {
+  const { names, warnings } = resolveFilters(nbs, input)
+  if (input.file !== undefined && !nbs.some((nb) => nb.copy.note(input.file!))) {
+    warnings.push({
+      code: 'unknown_note',
+      message: `There is no note ${input.file} in these notebooks, so nothing matched. Check the path, like projects/Q4 Launch.md.`,
+      file: input.file,
+    })
+  }
   const status = input.status ?? 'open'
-  const out: { nb: LoadedNotebook; item: Item }[] = []
+  const hits: Hit[] = []
   for (const nb of nbs) {
+    const named = names.get(nb)!
     for (const item of nb.copy.items()) {
       if (!inScope(item, input, named)) continue
       if (status === 'open' && !isOpen(item)) continue
       if (status === 'done' && isOpen(item)) continue
-      if (input.person !== undefined && !mentions(item, input.person)) continue
-      if (input.project !== undefined && !mentions(item, input.project)) continue
-      if (input.area !== undefined && !mentions(item, input.area)) continue
+      if (![...named.values()].every((n) => mentions(item, n))) continue
       const due = item.fields.find((f) => f.key === 'due')?.value
       if (input.due_before !== undefined && !(due !== undefined && due < input.due_before)) continue
       if (input.due_after !== undefined && !(due !== undefined && due > input.due_after)) continue
@@ -211,38 +299,47 @@ export function selectItems(
         const newest = newestDate(item)
         if (newest === null || daysBetween(newest, nb.now.date) < input.untouched_days) continue
       }
-      out.push({ nb, item })
+      hits.push({ nb, item })
     }
   }
-  return out
+  return { hits, warnings }
 }
 
 // ---------- search ----------
 
+/** Items with every word of the query, in any common form ("decks" finds "deck"); the words as
+ * written rank higher. When nothing has them all, a warning says how many items have each. */
 export function searchItems(
   nbs: readonly LoadedNotebook[],
   input: z.infer<typeof SearchInput>,
-): { nb: LoadedNotebook; item: Item; score: number }[] {
-  const words = tokens(input.query)
+): { hits: Hit[]; warnings: Warning[] } {
+  const words = queryWords(input.query)
   if (!words.length) throw new NotebookError('invalid_value', 'query has no words to search for.')
   const phrase = normalize(input.query)
-  const hits: { nb: LoadedNotebook; item: Item; score: number }[] = []
-  const candidates = selectItems(nbs, {
-    ...(input.kinds ? { kinds: input.kinds } : {}),
-    ...(input.file !== undefined ? { file: input.file } : {}),
-    ...(input.person !== undefined ? { person: input.person } : {}),
-    ...(input.project !== undefined ? { project: input.project } : {}),
-    status: 'all',
-  })
-  // Without a kind or file, search every note, the archive and the log included.
-  const pool =
+  const stems = new Map<string, string>()
+  const stemOf = (w: string) => {
+    let s = stems.get(w)
+    if (s === undefined) stems.set(w, (s = stem(w)))
+    return s
+  }
+  const filtered =
     input.kinds ||
     input.file !== undefined ||
     input.person !== undefined ||
     input.project !== undefined
-      ? candidates
-      : nbs.flatMap((nb) => nb.copy.items().map((item) => ({ nb, item })))
-  for (const { nb, item } of pool) {
+  // Without a kind, file or name, search every note, the archive and the log included.
+  const pool = filtered
+    ? selectItems(nbs, {
+        kinds: input.kinds,
+        file: input.file,
+        person: input.person,
+        project: input.project,
+        status: 'all',
+      })
+    : { hits: nbs.flatMap((nb) => nb.copy.items().map((item) => ({ nb, item }))), warnings: [] }
+  const found = new Map(words.map((w) => [w, 0]))
+  const scored: (Hit & { score: number })[] = []
+  for (const { nb, item } of pool.hits) {
     const haystack = normalize(
       [
         item.text,
@@ -251,18 +348,31 @@ export function searchItems(
         noteName(item.path) ?? '',
       ].join(' '),
     )
-    const have = new Set(haystack.split(' '))
-    if (!words.every((w) => have.has(w))) continue
+    const written = new Set(haystack.split(' '))
+    const have = new Set([...written].map(stemOf))
+    const matched = words.filter((w) => have.has(stemOf(w)))
+    for (const w of matched) found.set(w, found.get(w)! + 1)
+    if (matched.length < words.length) continue
     let score = 1
+    if (words.every((w) => written.has(w))) score += 1
     if (` ${haystack} `.includes(` ${phrase} `)) score += 2
     if (isOpen(item)) score += 0.5
     if (item.path.startsWith('archive/') || item.path.startsWith('log/')) score -= 0.5
-    hits.push({ nb, item, score })
+    scored.push({ nb, item, score })
   }
-  return hits.sort(
+  scored.sort(
     (a, b) =>
       b.score - a.score || (newestDate(b.item) ?? '').localeCompare(newestDate(a.item) ?? ''),
   )
+  const warnings = [...pool.warnings]
+  if (!scored.length && words.length > 1 && pool.hits.length) {
+    warnings.push({
+      code: 'no_item_has_every_word',
+      message: `No item has all of these words. Items with each: ${[...found].map(([w, n]) => `${w} ${n}`).join(', ')}. Try fewer words, or other words for the same thing.`,
+      words: Object.fromEntries(found),
+    })
+  }
+  return { hits: scored, warnings }
 }
 
 // ---------- names ----------

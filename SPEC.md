@@ -263,7 +263,8 @@ history: someone in two workspaces has three notebooks, one per space, kept apar
 Three layers, ranked together:
 
 1. **Structured filters:** person, project, area, file, status, field values, date range.
-2. **Keyword:** full-text search across every note.
+2. **Keyword:** full-text search across every note. Common English endings are ignored ("decks"
+   finds "deck", "price" finds "pricing"), with the words as written ranked higher.
 3. **Semantic (optional, off by default):** a small embedding model running inside the service
    process or on the same host. No content leaves the service. Embeddings are derived data:
    rebuilt from the files, and deleted with the notebook.
@@ -297,7 +298,9 @@ and must ask the person before reorganizing anything.
    not the same ("Dana Whitfeld") is refused with the closest matches, so transcription errors
    don't create duplicate people. A genuinely new name is accepted and reported as new.
    `resolve_names` looks names up ahead of time. When a close name really is someone new, the
-   agent repeats the call with that name in `confirm_new_names`.
+   agent repeats the call with that name in `confirm_new_names`. Reads are looser, because they
+   change nothing: filtering by part of a name ("Dana") covers every name that contains it. A
+   misspelled name matches nothing, and the closest names are suggested.
 6. **Retries are safe.** `apply_changes` accepts an `idempotency_key`; repeating a key within 24
    hours returns the first result; the same key with a different request is refused, so a reused
    key never hides a different change. Adding an open item whose normalized text matches an open
@@ -315,6 +318,10 @@ and must ask the person before reorganizing anything.
     `cursor` for more. Items come back compact:
     `{id, notebook, file, text, done, fields, links, quote}`.
     A whole note is returned only by `read_note`, which can be limited to named sections.
+    **An empty result is never ambiguous**: an agent that asks what is owed to "Dana" and gets
+    nothing would tell the person they owe Dana nothing. So `get_items` and `search` return
+    `warnings` that say which names a partial name covered, that a name or note doesn't exist, or
+    which words of a query no item has.
 11. **Errors say how to fix them.** Every refusal names the problem and the next step: "No
     item matches 'deck for Dana' in actions.md. Closest: a3f9k2 'Send the v3 pricing deck to
     Dana Whitfield'."
